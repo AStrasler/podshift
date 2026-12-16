@@ -18,7 +18,7 @@ The nightly run is the Supabase Edge Function `podshift-fallback` on project `oc
 
 The Gamut task `Podshift bedtime` (9:00 p.m. America/Chicago) is deprecated. Do not schedule it. The Supabase function does not read Gamut and does not skip a write because the Pod already shows the target levels. The container daemon `podshift/fallback_daemon.py` only existed to cover a missed Gamut run. Leave that daemon stopped.
 
-Both the function and `apply.py` use the latest scored WHOOP cycle. Neither waits for a webhook.
+Both the function and `apply.py` use the latest scored WHOOP cycle. When the newest cycle started today in America/Chicago and its recovery is not scored yet, they use the previous scored cycle. Neither waits for a webhook.
 
 ## What it changes
 
@@ -156,7 +156,8 @@ Python logs in with `EIGHT_SLEEP_EMAIL` and `EIGHT_SLEEP_PASSWORD` through pyEig
 ## Tests
 
 ```bash
-cd podshift && ../.venv/bin/python -m unittest test_levels.py
+cd podshift && ../.venv/bin/python -m unittest test_levels.py test_recovery.py
+deno test --allow-read supabase/functions/podshift-fallback/recovery_test.ts
 ```
 
-The unit tests do not call WHOOP or Eight Sleep. They cover the offset bands and the local dry-run path. `--dry-run` is the live read-only check.
+The unit tests do not call WHOOP or Eight Sleep. They cover the offset bands, the local dry-run path, and which WHOOP cycle is used after tonight's sleep starts. `--dry-run` is the live read-only check.

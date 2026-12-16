@@ -1,13 +1,8 @@
 import postgres from "npm:postgres@3.4.5";
+import { chicagoDate, fetchScoredRecovery } from "./recovery.ts";
 
 const db = postgres(Deno.env.get("SUPABASE_DB_URL")!, { max: 2 });
-const localDate = () => {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit",
-  }).formatToParts(new Date());
-  const part = (type: string) => parts.find(value => value.type === type)!.value;
-  return part("year") + "-" + part("month") + "-" + part("day");
-};
+const localDate = () => chicagoDate();
 type Levels = {
   bedTimeLevel: number;
   initialSleepLevel: number;
@@ -81,19 +76,8 @@ async function recoveryScore(state: State): Promise<number | null> {
   if (!session.refresh_token) throw new Error("whoop_refresh_token_missing");
   await db`update podshift_private.state set whoop_refresh_token = ${session.refresh_token},
     updated_at = now() where id = 1`;
-  const headers = { Authorization: "Bearer " + session.access_token };
-  const base = "https://api.prod.whoop.com/developer/v2";
-  const cycles = await request(base + "/cycle?limit=1", { headers }, "whoop_cycle");
-  const cycle = cycles.records?.[0];
-  if (!cycle) return null;
-  const response = await fetch(base + "/cycle/" + encodeURIComponent(cycle.id) + "/recovery",
-    { headers, signal: AbortSignal.timeout(30000) });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error("whoop_recovery_http_" + response.status);
-  const recovery = await response.json();
-  if (recovery.score_state !== "SCORED" || recovery.score?.user_calibrating) return null;
-  const score = recovery.score?.recovery_score;
-  return typeof score === "number" && score >= 0 && score <= 100 ? score : null;
+  const chosen = await fetchScoredRecovery(session.access_token, localDate());
+  return chosen ? chosen.score : null;
 }
 async function pod() {
   const token = await request("https://auth-api.8slp.net/v1/tokens", {
