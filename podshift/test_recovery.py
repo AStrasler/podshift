@@ -269,6 +269,15 @@ class RecoverySelectionTests(unittest.TestCase):
                 whoop_result, _whoop_calls = self.run_whoop()
                 self.assert_used(apply_result, whoop_result, 29, 64)
 
+    def test_malformed_newest_record_returns_null(self):
+        self.load([None], {})
+        apply_result, apply_calls = self.run_apply()
+        whoop_result, whoop_calls = self.run_whoop()
+        self.assert_null(apply_result, whoop_result, None, 64)
+        for calls in (apply_calls, whoop_calls):
+            self.assert_limit(calls)
+            self.assertEqual(self.recovery_ids(calls), [])
+
     def test_chicago_midnight_is_the_start_boundary(self):
         # 00:05 Chicago is today. 23:59 Chicago the evening before is yesterday.
         self.assertTrue(cycle_started_on({"start": "2026-01-15T06:05:00.000Z"}, FIXED_TODAY))

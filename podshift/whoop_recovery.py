@@ -166,7 +166,8 @@ def main(today: date | None = None) -> None:
 
     chosen = choose_scored_cycle(records, fetch_recovery, day)
     if not chosen or not chosen["used"]:
-        print(json.dumps({"cycle_id": records[0]["id"], "recovery": None}))
+        cycle_id = chosen.get("cycle_id") if isinstance(chosen, dict) else None
+        print(json.dumps({"cycle_id": cycle_id, "recovery": None}))
         return
     _print_recovery(chosen)
 
