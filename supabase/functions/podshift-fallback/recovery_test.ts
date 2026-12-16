@@ -62,14 +62,17 @@ async function run(
     const match = url.match(/\/cycle\/([^/]+)\/recovery$/);
     if (!match) return Promise.resolve(jsonResponse(599, {}));
     const key = decodeURIComponent(match[1]);
-    if (!Object.hasOwn(recoveries, key)) return Promise.resolve(jsonResponse(599, {}));
-    const found = recoveries[key];
+    const found = Object.entries(recoveries).find(([id]) => id === key)?.[1];
+    if (!found) return Promise.resolve(jsonResponse(599, {}));
     if (found.status === 404) return Promise.resolve(new Response("", { status: 404 }));
     return Promise.resolve(jsonResponse(found.status, found.body ?? {}));
   };
   try {
     const result = await fetchScoredRecovery(TOKEN, TODAY, fetchImpl);
     return { result, calls, logs };
+  } catch (error) {
+    const failure = error instanceof Error ? error : new Error("recovery lookup failed");
+    throw failure;
   } finally {
     console.log = original;
   }

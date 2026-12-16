@@ -43,6 +43,12 @@ function logCycle(cycleId: string | number | null) {
   console.log(JSON.stringify({ whoop_cycle_id: cycleId }));
 }
 
+function readCycleId(record: CycleRecord): string | number | null {
+  const id = record.id;
+  if (typeof id === "string" || typeof id === "number") return id;
+  return null;
+}
+
 async function readRecovery(
   fetchImpl: typeof fetch,
   headers: { Authorization: string },
@@ -70,34 +76,35 @@ export async function fetchScoredRecovery(
   if (!response.ok) throw new Error("whoop_cycle_http_" + response.status);
   const cycles = await response.json();
   const records: CycleRecord[] = Array.isArray(cycles?.records) ? cycles.records : [];
-  if (records.length < 1) {
+  if (records.length === 0) {
     logCycle(null);
     return null;
   }
   const newest = records[0];
-  if (newest.id === undefined || newest.id === null) {
+  const newestId = readCycleId(newest);
+  if (newestId === null) {
     logCycle(null);
     return null;
   }
-  const newestScore = usableRecoveryScore(await readRecovery(fetchImpl, headers, newest.id));
+  const newestScore = usableRecoveryScore(await readRecovery(fetchImpl, headers, newestId));
   if (newestScore !== null) {
-    logCycle(newest.id);
-    return { cycleId: newest.id, score: newestScore };
+    logCycle(newestId);
+    return { cycleId: newestId, score: newestScore };
   }
   if (!cycleStartedOn(newest.start, today) || records.length < 2) {
     logCycle(null);
     return null;
   }
-  const previous = records[1];
-  if (previous.id === undefined || previous.id === null) {
+  const previousId = readCycleId(records[1]);
+  if (previousId === null) {
     logCycle(null);
     return null;
   }
-  const previousScore = usableRecoveryScore(await readRecovery(fetchImpl, headers, previous.id));
+  const previousScore = usableRecoveryScore(await readRecovery(fetchImpl, headers, previousId));
   if (previousScore === null) {
     logCycle(null);
     return null;
   }
-  logCycle(previous.id);
-  return { cycleId: previous.id, score: previousScore };
+  logCycle(previousId);
+  return { cycleId: previousId, score: previousScore };
 }
