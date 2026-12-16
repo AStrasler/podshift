@@ -270,7 +270,10 @@ class RecoverySelectionTests(unittest.TestCase):
                 self.assert_used(apply_result, whoop_result, 29, 64)
 
     def test_malformed_newest_record_returns_null(self):
-        self.load([None], {})
+        self.load(
+            [None, cycle(29, START_YESTERDAY)],
+            {29: (200, recovery(64))},
+        )
         apply_result, apply_calls = self.run_apply()
         whoop_result, whoop_calls = self.run_whoop()
         self.assert_null(apply_result, whoop_result, None, 64)
