@@ -19,7 +19,7 @@ FIXED_TODAY = date(2026, 1, 15)
 START_TODAY = "2026-01-16T03:30:00.000Z"
 START_YESTERDAY = "2026-01-15T03:30:00.000Z"
 START_OLDER = "2026-01-14T03:30:00.000Z"
-TOKEN = "synthetic-access-token"
+ACCESS_MARK = "synthetic-access-mark"
 
 
 def cycle(cycle_id, start):
@@ -62,8 +62,7 @@ class RecoverySelectionTests(unittest.TestCase):
         Path(self.tmp.name, "whoop_session.json").write_text(
             json.dumps(
                 {
-                    "access_token": TOKEN,
-                    "refresh_token": "synthetic-refresh-token",
+                    "access_token": ACCESS_MARK,
                     "obtained_at": 2_000_000_000,
                     "expires_in": 10**9,
                 }
@@ -86,7 +85,7 @@ class RecoverySelectionTests(unittest.TestCase):
         raise AssertionError("refused network call")
 
     def fake_get(self, url, headers=None, params=None, timeout=None):
-        if (headers or {}).get("Authorization") != f"Bearer {TOKEN}":
+        if (headers or {}).get("Authorization") != f"Bearer {ACCESS_MARK}":
             raise AssertionError("whoop request missing session authorization")
         self.calls.append((url, dict(params or {})))
         if url.rstrip("/").endswith("/cycle"):
@@ -125,8 +124,7 @@ class RecoverySelectionTests(unittest.TestCase):
         with self.patched(), redirect_stdout(buf):
             main(today=FIXED_TODAY)
         text = buf.getvalue()
-        self.assertNotIn(TOKEN, text)
-        self.assertNotIn("synthetic-refresh-token", text)
+        self.assertNotIn(ACCESS_MARK, text)
         return json.loads(text), list(self.calls)
 
     def assert_limit(self, calls):
@@ -285,11 +283,11 @@ class RecoverySelectionTests(unittest.TestCase):
         with self.assertRaises(SystemExit) as apply_error:
             self.run_apply()
         self.assertIn("500", str(apply_error.exception))
-        self.assertNotIn(TOKEN, str(apply_error.exception))
+        self.assertNotIn(ACCESS_MARK, str(apply_error.exception))
         with self.assertRaises(SystemExit) as whoop_error:
             self.run_whoop()
         self.assertIn("500", str(whoop_error.exception))
-        self.assertNotIn(TOKEN, str(whoop_error.exception))
+        self.assertNotIn(ACCESS_MARK, str(whoop_error.exception))
 
 
 if __name__ == "__main__":

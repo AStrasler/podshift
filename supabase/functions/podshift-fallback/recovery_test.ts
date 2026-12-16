@@ -51,20 +51,21 @@ async function run(
   console.log = (...args: unknown[]) => {
     logs.push(args.map((value) => String(value)).join(" "));
   };
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const headers = init?.headers as Record<string, string> | undefined;
-    if (headers?.Authorization !== `Bearer ${TOKEN}`) {
-      throw new Error("whoop request missing session authorization");
+  const fetchImpl: typeof fetch = (input, init) => {
+    const headers = new Headers(init?.headers);
+    if (headers.get("Authorization") !== `Bearer ${TOKEN}`) {
+      return Promise.reject(new Error("whoop request missing session authorization"));
     }
     const url = String(input);
     calls.push(url);
-    if (url === `${API}/cycle?limit=3`) return jsonResponse(200, { records });
+    if (url === `${API}/cycle?limit=3`) return Promise.resolve(jsonResponse(200, { records }));
     const match = url.match(/\/cycle\/([^/]+)\/recovery$/);
-    if (!match) return jsonResponse(599, {});
-    const found = recoveries[decodeURIComponent(match[1])];
-    if (!found) return jsonResponse(599, {});
-    if (found.status === 404) return new Response("", { status: 404 });
-    return jsonResponse(found.status, found.body ?? {});
+    if (!match) return Promise.resolve(jsonResponse(599, {}));
+    const key = decodeURIComponent(match[1]);
+    if (!Object.hasOwn(recoveries, key)) return Promise.resolve(jsonResponse(599, {}));
+    const found = recoveries[key];
+    if (found.status === 404) return Promise.resolve(new Response("", { status: 404 }));
+    return Promise.resolve(jsonResponse(found.status, found.body ?? {}));
   };
   try {
     const result = await fetchScoredRecovery(TOKEN, TODAY, fetchImpl);

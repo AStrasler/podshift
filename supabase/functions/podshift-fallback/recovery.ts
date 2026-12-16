@@ -17,7 +17,10 @@ export function chicagoDate(now = new Date()): string {
     month: "2-digit",
     day: "2-digit",
   }).formatToParts(now);
-  const part = (type: string) => parts.find((value) => value.type === type)!.value;
+  const part = (type: string) => {
+    const found = parts.find((value) => value.type === type);
+    return found ? found.value : "";
+  };
   return part("year") + "-" + part("month") + "-" + part("day");
 }
 
@@ -67,8 +70,12 @@ export async function fetchScoredRecovery(
   if (!response.ok) throw new Error("whoop_cycle_http_" + response.status);
   const cycles = await response.json();
   const records: CycleRecord[] = Array.isArray(cycles?.records) ? cycles.records : [];
+  if (records.length < 1) {
+    logCycle(null);
+    return null;
+  }
   const newest = records[0];
-  if (newest?.id === undefined || newest?.id === null) {
+  if (newest.id === undefined || newest.id === null) {
     logCycle(null);
     return null;
   }
@@ -77,8 +84,12 @@ export async function fetchScoredRecovery(
     logCycle(newest.id);
     return { cycleId: newest.id, score: newestScore };
   }
+  if (!cycleStartedOn(newest.start, today) || records.length < 2) {
+    logCycle(null);
+    return null;
+  }
   const previous = records[1];
-  if (!cycleStartedOn(newest.start, today) || previous?.id === undefined || previous?.id === null) {
+  if (previous.id === undefined || previous.id === null) {
     logCycle(null);
     return null;
   }
