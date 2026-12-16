@@ -2,9 +2,12 @@
 """Print the latest Whoop recovery score. Refreshes the access token if needed."""
 
 import json
+import math
 import os
 import time
+from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -12,6 +15,7 @@ from home import home
 
 TOKEN_URL = "https://api.prod.whoop.com/oauth/oauth2/token"
 API = "https://api.prod.whoop.com/developer/v2"
+TZ = ZoneInfo("America/Chicago")
 def session_path() -> Path:
     return home() / "whoop_session.json"
 
@@ -64,34 +68,67 @@ def get(path: str, access: str, params: dict | None = None) -> requests.Response
     )
 
 
-def main() -> None:
-    session = load()
-    if "obtained_at" not in session:
-        session["obtained_at"] = int(time.time())
-        save(session)
-    access = token(session)
-    cycles = get("/cycle", access, {"limit": 1})
-    if cycles.status_code == 401 and session.get("refresh_token"):
-        access = token(refresh(load()))
-        cycles = get("/cycle", access, {"limit": 1})
-    if cycles.status_code != 200:
-        raise SystemExit(f"cycle lookup failed: {cycles.status_code} {cycles.text[:200]}")
-    records = cycles.json().get("records") or []
+def usable_score(body: dict | None):
+    """Scored recovery from 0 through 100, or None when this cycle is not usable."""
+    if not isinstance(body, dict) or body.get("score_state") != "SCORED":
+        return None
+    score = body.get("score")
+    if not isinstance(score, dict) or score.get("user_calibrating"):
+        return None
+    value = score.get("recovery_score")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    if value < 0 or value > 100:
+        return None
+    return value
+
+
+def cycle_started_on(cycle: dict, day: date) -> bool:
+    start = cycle.get("start") if isinstance(cycle, dict) else None
+    if not isinstance(start, str) or not start:
+        return False
+    try:
+        parsed = datetime.fromisoformat(start.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if parsed.tzinfo is None:
+        return False
+    return parsed.astimezone(TZ).date() == day
+
+
+def choose_scored_cycle(records: list, fetch_recovery, today: date) -> dict | None:
+    """Choose the recovery that counts as now.
+
+    `records` are newest first. `fetch_recovery(cycle_id)` returns
+    `{"status", "body"}`. A 404 body is empty. Tonight's sleep starts a cycle
+    with no score; when that start is today's Chicago date, the previous
+    cycle is the one to use, and only if its own recovery is scored.
+    """
     if not records:
-        raise SystemExit("no Whoop cycle yet")
-    cycle_id = records[0]["id"]
-    recovery = get(f"/cycle/{cycle_id}/recovery", access)
-    if recovery.status_code == 404:
-        print(json.dumps({"cycle_id": cycle_id, "recovery": None}))
-        return
-    if recovery.status_code != 200:
-        raise SystemExit(f"recovery lookup failed: {recovery.status_code} {recovery.text[:200]}")
-    body = recovery.json()
+        return None
+    newest = records[0] if isinstance(records[0], dict) else None
+    if newest is None:
+        return {"used": False, "cycle_id": None, "body": None}
+    fetched = fetch_recovery(newest.get("id"))
+    unused = {"used": False, "cycle_id": newest.get("id"), "body": fetched.get("body")}
+    if usable_score(fetched.get("body")) is not None:
+        return {"used": True, "cycle_id": newest.get("id"), "body": fetched.get("body")}
+    previous = records[1] if len(records) > 1 and isinstance(records[1], dict) else None
+    if previous is None or not cycle_started_on(newest, today):
+        return unused
+    older = fetch_recovery(previous.get("id"))
+    if usable_score(older.get("body")) is not None:
+        return {"used": True, "cycle_id": previous.get("id"), "body": older.get("body")}
+    return unused
+
+
+def _print_recovery(chosen: dict) -> None:
+    body = chosen["body"] or {}
     score = body.get("score") or {}
     print(
         json.dumps(
             {
-                "cycle_id": cycle_id,
+                "cycle_id": chosen["cycle_id"],
                 "score_state": body.get("score_state"),
                 "recovery_score": score.get("recovery_score"),
                 "hrv_rmssd_milli": score.get("hrv_rmssd_milli"),
@@ -100,6 +137,39 @@ def main() -> None:
             }
         )
     )
+
+
+def main(today: date | None = None) -> None:
+    day = today if today is not None else datetime.now(TZ).date()
+    session = load()
+    if "obtained_at" not in session:
+        session["obtained_at"] = int(time.time())
+        save(session)
+    access = token(session)
+    cycles = get("/cycle", access, {"limit": 3})
+    if cycles.status_code == 401 and session.get("refresh_token"):
+        access = token(refresh(load()))
+        cycles = get("/cycle", access, {"limit": 3})
+    if cycles.status_code != 200:
+        raise SystemExit(f"cycle lookup failed: {cycles.status_code} {cycles.text[:200]}")
+    records = cycles.json().get("records") or []
+    if not records:
+        raise SystemExit("no Whoop cycle yet")
+
+    def fetch_recovery(cycle_id):
+        recovery = get(f"/cycle/{cycle_id}/recovery", access)
+        if recovery.status_code == 404:
+            return {"status": 404, "body": None}
+        if recovery.status_code != 200:
+            raise SystemExit(f"recovery lookup failed: {recovery.status_code} {recovery.text[:200]}")
+        return {"status": 200, "body": recovery.json()}
+
+    chosen = choose_scored_cycle(records, fetch_recovery, day)
+    if not chosen or not chosen["used"]:
+        cycle_id = chosen.get("cycle_id") if isinstance(chosen, dict) else None
+        print(json.dumps({"cycle_id": cycle_id, "recovery": None}))
+        return
+    _print_recovery(chosen)
 
 
 if __name__ == "__main__":

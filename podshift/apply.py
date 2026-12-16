@@ -15,7 +15,7 @@ import os
 import sys
 import time
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -23,6 +23,7 @@ import requests
 
 from eight_client import open_eight
 from home import home
+from whoop_recovery import choose_scored_cycle
 
 TOKEN_URL = "https://api.prod.whoop.com/oauth/oauth2/token"
 WHOOP_API = "https://api.prod.whoop.com/developer/v2"
@@ -156,28 +157,45 @@ def whoop_get(path: str, token: str, params: dict | None = None) -> requests.Res
     )
 
 
-def latest_recovery() -> dict:
+def latest_recovery(today: date | None = None) -> dict:
+    day = today if today is not None else datetime.now(TZ).date()
     token = whoop_token()
-    cycles = whoop_get("/cycle", token, {"limit": 1})
+    cycles = whoop_get("/cycle", token, {"limit": 3})
     if cycles.status_code == 401:
         token = refresh_whoop(whoop_session())["access_token"]
-        cycles = whoop_get("/cycle", token, {"limit": 1})
+        cycles = whoop_get("/cycle", token, {"limit": 3})
     if cycles.status_code != 200:
         raise SystemExit(f"whoop cycle failed: {cycles.status_code}")
     records = cycles.json().get("records") or []
     if not records:
         return {"status": "no_cycle"}
-    cycle_id = records[0]["id"]
-    recovery = whoop_get(f"/cycle/{cycle_id}/recovery", token)
-    if recovery.status_code == 404:
-        return {"status": "no_recovery", "cycle_id": cycle_id}
-    if recovery.status_code != 200:
-        raise SystemExit(f"whoop recovery failed: {recovery.status_code}")
-    body = recovery.json()
+
+    def fetch_recovery(cycle_id):
+        recovery = whoop_get(f"/cycle/{cycle_id}/recovery", token)
+        if recovery.status_code == 404:
+            return {"status": 404, "body": None}
+        if recovery.status_code != 200:
+            raise SystemExit(f"whoop recovery failed: {recovery.status_code}")
+        return {"status": 200, "body": recovery.json()}
+
+    chosen = choose_scored_cycle(records, fetch_recovery, day)
+    if not chosen or not chosen["used"]:
+        body = chosen.get("body") if isinstance(chosen, dict) else None
+        score = body.get("score") if isinstance(body, dict) else None
+        result = {
+            "status": "no_recovery",
+            "cycle_id": chosen.get("cycle_id") if isinstance(chosen, dict) else None,
+        }
+        if isinstance(body, dict):
+            result["score_state"] = body.get("score_state")
+        if isinstance(score, dict):
+            result["user_calibrating"] = score.get("user_calibrating")
+        return result
+    body = chosen["body"] or {}
     score = body.get("score") or {}
     return {
         "status": "ok",
-        "cycle_id": cycle_id,
+        "cycle_id": chosen["cycle_id"],
         "score_state": body.get("score_state"),
         "recovery_score": score.get("recovery_score"),
         "user_calibrating": score.get("user_calibrating"),
@@ -216,6 +234,7 @@ def main() -> None:
             "dry_run": False,
             "scheduler": scheduler_name(),
             "skipped": "disabled",
+            "cycle_id": recovery.get("cycle_id"),
             "recovery_score": recovery.get("recovery_score"),
             "applied": False,
         }
@@ -232,6 +251,7 @@ def main() -> None:
             "dry_run": False,
             "scheduler": scheduler_name(),
             "skipped": "away",
+            "cycle_id": recovery.get("cycle_id"),
             "recovery_score": recovery.get("recovery_score"),
             "applied": False,
         }
@@ -264,6 +284,7 @@ def main() -> None:
             "at": now,
             "scheduler": scheduler_name(),
             "dry_run": dry_run,
+            "cycle_id": recovery.get("cycle_id"),
             "recovery_score": recovery.get("recovery_score"),
             "score_state": recovery.get("score_state"),
             "before_power": before_power,
