@@ -2,6 +2,7 @@
 """Print the latest Whoop recovery score. Refreshes the access token if needed."""
 
 import json
+import math
 import os
 import time
 from datetime import date, datetime
@@ -75,7 +76,7 @@ def usable_score(body: dict | None):
     if not isinstance(score, dict) or score.get("user_calibrating"):
         return None
     value = score.get("recovery_score")
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         return None
     if value < 0 or value > 100:
         return None
@@ -105,17 +106,20 @@ def choose_scored_cycle(records: list, fetch_recovery, today: date) -> dict | No
     """
     if not records:
         return None
-    newest = records[0]
+    newest = records[0] if isinstance(records[0], dict) else None
+    if newest is None:
+        return {"used": False, "cycle_id": None, "body": None}
     fetched = fetch_recovery(newest.get("id"))
+    unused = {"used": False, "cycle_id": newest.get("id"), "body": fetched.get("body")}
     if usable_score(fetched.get("body")) is not None:
         return {"used": True, "cycle_id": newest.get("id"), "body": fetched.get("body")}
-    previous = records[1] if len(records) > 1 else None
+    previous = records[1] if len(records) > 1 and isinstance(records[1], dict) else None
     if previous is None or not cycle_started_on(newest, today):
-        return {"used": False, "cycle_id": newest.get("id")}
+        return unused
     older = fetch_recovery(previous.get("id"))
     if usable_score(older.get("body")) is not None:
         return {"used": True, "cycle_id": previous.get("id"), "body": older.get("body")}
-    return {"used": False, "cycle_id": newest.get("id")}
+    return unused
 
 
 def _print_recovery(chosen: dict) -> None:

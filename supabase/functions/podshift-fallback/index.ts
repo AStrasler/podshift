@@ -62,7 +62,7 @@ async function request(url: string, init: RequestInit, label: string) {
     throw new Error(label + "_non_json_response");
   }
 }
-async function recoveryScore(state: State): Promise<number | null> {
+async function recoveryScore(state: State, today: string): Promise<number | null> {
   const refreshToken = state.whoop_refresh_token || env("WHOOP_INITIAL_REFRESH_TOKEN");
   const form = new URLSearchParams({
     grant_type: "refresh_token", refresh_token: refreshToken,
@@ -76,7 +76,7 @@ async function recoveryScore(state: State): Promise<number | null> {
   if (!session.refresh_token) throw new Error("whoop_refresh_token_missing");
   await db`update podshift_private.state set whoop_refresh_token = ${session.refresh_token},
     updated_at = now() where id = 1`;
-  const chosen = await fetchScoredRecovery(session.access_token, localDate());
+  const chosen = await fetchScoredRecovery(session.access_token, today);
   return chosen ? chosen.score : null;
 }
 async function pod() {
@@ -177,9 +177,9 @@ async function finish(date: string, outcome: string, detail: Observation, errorC
     await base();
   }
 }
-async function run(state: State, dryRun: boolean): Promise<NightResult> {
+async function run(state: State, dryRun: boolean, today: string): Promise<NightResult> {
   if (!state.baseline) throw new Error("missing_baseline");
-  const score = await recoveryScore(state);
+  const score = await recoveryScore(state, today);
   if (score === null) return { outcome: "unscored", applied: false };
   const { expected, offset } = target(state.baseline, score);
   const observed: Observation = { score, offset, expected };
@@ -236,7 +236,7 @@ Deno.serve(async (req) => {
         returning local_date`;
       if (!claimed.length) return Response.json({ outcome: "already_checked" });
     }
-    const result = await run(state, dryRun);
+    const result = await run(state, dryRun, date);
     if (!dryRun) await finish(date, result.outcome, result);
     return Response.json(result);
   } catch (error) {

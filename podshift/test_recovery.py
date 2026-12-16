@@ -256,6 +256,7 @@ class RecoverySelectionTests(unittest.TestCase):
         newest_cases = {
             "above_100": (200, recovery(101)),
             "below_0": (200, recovery(-1)),
+            "not_a_number": (200, recovery(float("nan"))),
             "calibrating": (200, recovery(90, calibrating=True)),
         }
         for name, newest in newest_cases.items():

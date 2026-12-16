@@ -43,7 +43,8 @@ function logCycle(cycleId: string | number | null) {
   console.log(JSON.stringify({ whoop_cycle_id: cycleId }));
 }
 
-function readCycleId(record: CycleRecord): string | number | null {
+function readCycleId(record: CycleRecord | null | undefined): string | number | null {
+  if (!record || typeof record !== "object") return null;
   const id = record.id;
   if (typeof id === "string" || typeof id === "number") return id;
   return null;
@@ -75,14 +76,10 @@ export async function fetchScoredRecovery(
   });
   if (!response.ok) throw new Error("whoop_cycle_http_" + response.status);
   const cycles = await response.json();
-  const records: CycleRecord[] = Array.isArray(cycles?.records) ? cycles.records : [];
-  if (records.length === 0) {
-    logCycle(null);
-    return null;
-  }
+  const records: Array<CycleRecord | null> = Array.isArray(cycles?.records) ? cycles.records : [];
   const newest = records[0];
   const newestId = readCycleId(newest);
-  if (newestId === null) {
+  if (!newest || newestId === null) {
     logCycle(null);
     return null;
   }
@@ -91,12 +88,8 @@ export async function fetchScoredRecovery(
     logCycle(newestId);
     return { cycleId: newestId, score: newestScore };
   }
-  if (!cycleStartedOn(newest.start, today) || records.length < 2) {
-    logCycle(null);
-    return null;
-  }
   const previousId = readCycleId(records[1]);
-  if (previousId === null) {
+  if (!cycleStartedOn(newest.start, today) || previousId === null) {
     logCycle(null);
     return null;
   }

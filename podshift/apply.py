@@ -180,7 +180,17 @@ def latest_recovery(today: date | None = None) -> dict:
 
     chosen = choose_scored_cycle(records, fetch_recovery, day)
     if not chosen or not chosen["used"]:
-        return {"status": "no_recovery", "cycle_id": records[0]["id"]}
+        body = chosen.get("body") if isinstance(chosen, dict) else None
+        score = body.get("score") if isinstance(body, dict) else None
+        result = {
+            "status": "no_recovery",
+            "cycle_id": chosen.get("cycle_id") if isinstance(chosen, dict) else None,
+        }
+        if isinstance(body, dict):
+            result["score_state"] = body.get("score_state")
+        if isinstance(score, dict):
+            result["user_calibrating"] = score.get("user_calibrating")
+        return result
     body = chosen["body"] or {}
     score = body.get("score") or {}
     return {
@@ -224,6 +234,7 @@ def main() -> None:
             "dry_run": False,
             "scheduler": scheduler_name(),
             "skipped": "disabled",
+            "cycle_id": recovery.get("cycle_id"),
             "recovery_score": recovery.get("recovery_score"),
             "applied": False,
         }
@@ -240,6 +251,7 @@ def main() -> None:
             "dry_run": False,
             "scheduler": scheduler_name(),
             "skipped": "away",
+            "cycle_id": recovery.get("cycle_id"),
             "recovery_score": recovery.get("recovery_score"),
             "applied": False,
         }
@@ -272,6 +284,7 @@ def main() -> None:
             "at": now,
             "scheduler": scheduler_name(),
             "dry_run": dry_run,
+            "cycle_id": recovery.get("cycle_id"),
             "recovery_score": recovery.get("recovery_score"),
             "score_state": recovery.get("score_state"),
             "before_power": before_power,

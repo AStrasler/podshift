@@ -96,6 +96,8 @@ Deno.test("chicago calendar date uses America/Chicago", () => {
   assertEquals(chicagoDate(new Date("2026-01-16T03:30:00.000Z")), "2026-01-15");
   assertEquals(chicagoDate(new Date("2026-01-15T05:59:00.000Z")), "2026-01-14");
   assertEquals(chicagoDate(new Date("2026-01-15T06:05:00.000Z")), "2026-01-15");
+  // 21:30 CDT (UTC-5) on 2026-07-14.
+  assertEquals(chicagoDate(new Date("2026-07-15T02:30:00.000Z")), "2026-07-14");
 });
 
 Deno.test("newest cycle scored uses that cycle", async () => {

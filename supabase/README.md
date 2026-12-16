@@ -37,8 +37,9 @@ Any other case leaves the night unscored. An unscored cycle that started on
 an earlier Chicago date stays unscored. Any WHOOP response other than 200 or
 404 fails the run.
 
-The function logs the cycle id it used as `{"whoop_cycle_id": ...}`. That line
-is the cycle id only. `podshift/apply.py` `latest_recovery()` and
+The function logs `{"whoop_cycle_id": ...}`. The value is the cycle id it
+used, or `null` when the night stays unscored. That line is the cycle id only.
+`podshift/apply.py` `latest_recovery()` and
 `podshift/whoop_recovery.py` follow this same rule. The write is still
 baseline plus the offset above.
 
