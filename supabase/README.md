@@ -6,7 +6,7 @@ Supabase project `occbockorwzmykztvziu` runs Edge Function `podshift-fallback` a
 slug and the cron job name `podshift-fallback-2125-chicago` are historical.
 Nothing else is expected to run first.
 
-The function reads the latest scored WHOOP recovery and writes the three
+The function reads a scored WHOOP recovery and writes the three
 Autopilot smart levels from the saved green-day baseline plus the offset in
 `podshift/apply.py`:
 
@@ -15,6 +15,33 @@ Autopilot smart levels from the saved green-day baseline plus the offset in
 | 67–100 | 0 |
 | 34–66 | -5 |
 | 0–33 | -10 |
+
+## Which cycle counts
+
+WHOOP cycles run sleep-to-sleep. `GET /developer/v2/cycle` returns the newest
+first. The function requests `/cycle?limit=3`.
+
+The newest cycle is used when its recovery is `SCORED`, `user_calibrating` is
+not true, and `recovery_score` is a number from 0 through 100. A `404` from
+the recovery endpoint means that cycle has no recovery yet, same as a recovery
+that is missing, still pending, calibrating, or outside 0–100.
+
+When the newest recovery cannot be used, the function falls back to the
+next-newest cycle only if the newest cycle's `start` is on today's
+`America/Chicago` date. That is tonight's sleep: the 9:25, 10:25, and 11:25
+p.m. checks can run after it has started, and that new cycle has no score yet.
+The older cycle is used only when its own recovery meets the same scored,
+not-calibrating, 0–100 rule. The third returned cycle is not a candidate.
+
+Any other case leaves the night unscored. An unscored cycle that started on
+an earlier Chicago date stays unscored. Any WHOOP response other than 200 or
+404 fails the run.
+
+The function logs `{"whoop_cycle_id": ...}`. The value is the cycle id it
+used, or `null` when the night stays unscored. That line is the cycle id only.
+`podshift/apply.py` `latest_recovery()` and
+`podshift/whoop_recovery.py` follow this same rule. The write is still
+baseline plus the offset above.
 
 On a claimed night with a scored recovery it always PUTs those three levels,
 including when the Pod already has them. It does not return `already_at_target`.
